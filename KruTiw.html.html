@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-select=no, viewport-fit=cover">
+    <title>เกม AR ครูติ๋ว พาเรียนไทย (ป.2)</title>
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;600;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            font-family: 'Kanit', sans-serif;
+            -webkit-touch-callout: none;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+        body {
+            margin: 0;
+            padding: 10px;
+            background: linear-gradient(135deg, #a8edea 0%, #fed6e3 100%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+        .header {
+            text-align: center;
+            margin-bottom: 8px;
+            width: 100%;
+        }
+        h1 {
+            color: #ff4757;
+            font-size: clamp(22px, 5vw, 32px);
+            margin: 0;
+            text-shadow: 2px 2px 0px #ffffff, 3px 3px 0px rgba(0,0,0,0.15);
+        }
+        .subtitle {
+            font-size: clamp(13px, 3.5vw, 18px);
+            color: #2f3542;
+            margin: 4px 0;
+        }
+        /* ปรับให้กรอบเกมยืดหยุ่นตามหน้าจอมือถือ */
+        #game-container {
+            position: relative;
+            width: 100%;
+            max-width: 800px;
+            aspect-ratio: 4 / 3;
+            background-color: #000;
+            border-radius: 20px;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+            border: clamp(3px, 1vw, 6px) solid #ffffff;
+            touch-action: none; /* ป้องกันไม่ให้หน้าจอเลื่อนเวลาสัมผัสเกม */
+        }
+        #webcam {
+            display: none;
+        }
+        #output-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+        #ui-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+        /* เมนูเริ่มเกม */
+        #start-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(255, 255, 255, 0.95);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+            pointer-events: auto;
+            padding: 20px;
+            text-align: center;
+        }
+        .btn {
+            background: #2ed573;
+            color: white;
+            border: none;
+            padding: clamp(10px, 3vw, 15px) clamp(25px, 6vw, 40px);
+            font-size: clamp(18px, 4.5vw, 24px);
+            font-weight: bold;
+            border-radius: 50px;
+            cursor: pointer;
+            box-shadow: 0 5px 0 #26af5f;
+            transition: all 0.2s;
+            margin-top: 15px;
+        }
+        .btn:active {
+            transform: translateY(3px);
+            box-shadow: 0 2px 0 #26af5f;
+        }
+        /* กล่องโจทย์ - ปรับให้ตัดบรรทัดอัตโนมัติบนจอแคบ */
+        .question-box {
+            position: absolute;
+            top: 5%;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 90%;
+            max-width: 650px;
+            background: rgba(255, 255, 255, 0.96);
+            padding: clamp(8px, 2vw, 15px) clamp(15px, 3vw, 25px);
+            border-radius: 30px;
+            font-size: clamp(16px, 4vw, 26px);
+            font-weight: 800;
+            color: #2f3542;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+            border: 3px solid #ffa502;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            line-height: 1.3;
+            text-align: center;
+        }
+        /* จุดวางคำตอบ */
+        .drop-zone {
+            min-width: clamp(60px, 15vw, 90px);
+            height: clamp(35px, 8vw, 45px);
+            border: 3px dashed #ff4757;
+            background: rgba(255, 71, 87, 0.1);
+            border-radius: 12px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            color: #ff4757;
+            font-size: clamp(16px, 4vw, 24px);
+            padding: 0 10px;
+            transition: all 0.2s;
+        }
+        .drop-zone.hover {
+            background: rgba(46, 213, 115, 0.3);
+            border-color: #2ed573;
+            transform: scale(1.08);
+        }
+        /* บัตรคำศัพท์ */
+        .word-card {
+            position: absolute;
+            background: #ffffff;
+            border: 3px solid #1e90ff;
+            border-radius: 16px;
+            padding: clamp(6px, 1.5vw, 10px) clamp(15px, 3.5vw, 25px);
+            font-size: clamp(18px, 4.5vw, 26px);
+            font-weight: bold;
+            color: #1e90ff;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+            transform: translate(-50%, -50%);
+            transition: border-color 0.1s, transform 0.1s;
+        }
+        .word-card.grabbed {
+            border-color: #ff4757;
+            color: #ff4757;
+            transform: translate(-50%, -50%) scale(1.15);
+            box-shadow: 0 8px 20px rgba(255, 71, 87, 0.4);
+            z-index: 50;
+        }
+        /* ตัวชี้ตำแหน่งมือ (Cursor) */
+        #hand-cursor {
+            position: absolute;
+            width: clamp(30px, 7vw, 40px);
+            height: clamp(30px, 7vw, 40px);
+            border-radius: 50%;
+            background: rgba(255, 215, 0, 0.8);
+            border: 3px solid #ffffff;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            display: none;
+            z-index: 90;
+            box-shadow: 0 0 15px yellow;
+        }
+        #hand-cursor.pinching {
+            background: rgba(46, 213, 115, 0.9);
+            transform: translate(-50%, -50%) scale(0.8);
+            border-color: #2ed573;
+        }
+        /* สกอร์บอร์ด */
+        .score-board {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: #70a1ff;
+            color: white;
+            padding: 5px 15px;
+            border-radius: 15px;
+            font-size: clamp(14px, 3.5vw, 20px);
+            font-weight: bold;
+            box-shadow: 0 3px 8px rgba(0,0,0,0.15);
+            z-index: 60;
+        }
+        /* คำแนะนำใต้จอ */
+        .instructions {
+            position: absolute;
+            bottom: 8px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.75);
+            color: white;
+            padding: 5px 15px;
+            border-radius: 20px;
+            font-size: clamp(11px, 2.5vw, 14px);
+            white-space: nowrap;
+            z-index: 60;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h1>🎒 เกม AR ครูติ๋ว พาเรียนไทย 🌟</h1>
+        <div class="subtitle">แนะนำ: หมุนมือถือแนวนอนเพื่อภาพที่กว้างขึ้น</div>
+    </div>
+
+    <div id="game-container">
+        <video id="webcam" playsinline webkit-playsinline></video>
+        <canvas id="output-canvas"></canvas>
+        
+        <div id="start-screen">
+            <h1 style="font-size: clamp(26px, 7vw, 42px); margin-bottom: 5px;">ครูติ๋ว พาเรียนไทย</h1>
+            <p style="font-size: clamp(14px, 4vw, 18px); color: #57606f; margin-top: 0;">ระดับชั้นประถมศึกษาปีที่ 2</p>
+            <div style="margin: 10px 0; text-align: left; background: #f1f2f6; padding: 12px 18px; border-radius: 15px; font-size: clamp(13px, 3.2vw, 16px); max-width: 500px;">
+                <p style="margin: 4px 0; font-weight: bold;">💡 วิธีการเล่น (เลือกได้ 2 แบบ):</p>
+                <p style="margin: 4px 0;">✨ <b>แบบ AR:</b> ชู **มือขวา** ขึ้นหน้ากล้อง แล้ว <b>"จีบนิ้ว"</b> เพื่อหยิบคำศัพท์</p>
+                <p style="margin: 4px 0;">👆 <b>แบบสัมผัส:</b> สามารถใช้นิ้วจิ้มที่หน้าจอเพื่อลากคำศัพท์ได้ทันที</p>
+            </div>
+            <button class="btn" onclick="startGame()">🚀 เริ่มเรียนรู้กันเลย!</button>
+        </div>
+
+        <div id="ui-overlay">
+            <div class="score-board">⭐ <span id="score">0</span></div>
+            
+            <div class="question-box" id="question-text">
+                กำลังโหลดโจทย์...
+            </div>
+
+            <div id="words-container"></div>
+
+            <div id="hand-cursor"></div>
+            
+            <div class="instructions">👆 จีบนิ้วผ่านกล้อง (ใช้มือขวา) หรือใช้นิ้วลากบนหน้าจอ</div>
+        </div>
+    </div>
+
+    <script>
+        const questions = [
+            { text: "คุณแม่ไปซื้อผลไม้ มี มะ", target: "ม่วง", choices: ["ม่วง", "แมว", "ม้า"] },
+            { text: "เด็กๆ ชอบเล่นน้ำอย่างสนุก", target: "สนาน", choices: ["สนาน", "สบาย", "สงบ"] },
+            { text: "นกกระสาบินอยู่บนท้อง", target: "ฟ้า", choices: ["ฟ้า", "ดิน", "ทะเล"] },
+            { text: "โรงเรียนของเราน่า", target: "อยู่", choices: ["อยู่", "นอน", "วิ่ง"] },
+            { text: "คุณครูติ๋วใจ", target: "ดี", choices: ["ดี", "ดำ", "ร้าย"] }
+        ];
+
+        let currentQIndex = 0;
+        let score = 0;
+        let cursorX = 0, cursorY = 0;
+        let isPinching = false;
+        let grabbedCard = null;
+
+        const videoElement = document.getElementById('webcam');
+        const canvasElement = document.getElementById('output-canvas');
+        const canvasCtx = canvasElement.getContext('2d');
+        const cursorEl = document.getElementById('hand-cursor');
+        const wordsContainer = document.getElementById('words-container');
+        const gameContainer = document.getElementById('game-container');
+
+        // ปรับความละเอียด Canvas ให้ตรงกับอัตราส่วนจริงของกล่องเกมบนมือถือ
+        function resizeCanvas() {
+            canvasElement.width = gameContainer.clientWidth;
+            canvasElement.height = gameContainer.clientHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+
+        function playSound(type) {
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+
+                if (type === 'success') {
+                    osc.frequency.setValueAtTime(587.33, ctx.currentTime);
+                    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.25);
+                    gain.gain.setValueAtTime(0.3, ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.25);
+                    osc.start();
+                    osc.stop(ctx.currentTime + 0.25);
+                } else if (type === 'grab') {
+                    osc.frequency.setValueAtTime(400, ctx.currentTime);
+                    gain.gain.setValueAtTime(0.1, ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.08);
+                    osc.start();
+                    osc.stop(ctx.currentTime + 0.08);
+                }
+            } catch (e) {
+                // ป้องกันข้อผิดพลาดกรณีเบราว์เซอร์บล็อกระบบเสียง
+            }
+        }
+
+        function loadQuestion() {
+            if (currentQIndex >= questions.length) {
+                document.getElementById('question-text').innerHTML = "🎉 เก่งมาก! เรียนจบทุกข้อแล้ว!";
+                wordsContainer.innerHTML = "";
+                return;
+            }
+
+            const q = questions[currentQIndex];
+            const qBox = document.getElementById('question-text');
+            qBox.innerHTML = `${q.text} <div class="drop-zone" id="drop-zone">?</div>`;
+
+            wordsContainer.innerHTML = "";
+            
+            // วางตำแหน่งคำศัพท์ให้อยู่ในสัดส่วนเปอร์เซ็นต์ ไม่ให้หลุดขอบจอมือถือ
+            const xPositions = [20, 50, 80]; 
+            const yPosition = 78;
+
+            let shuffledChoices = [...q.choices].sort(() => Math.random() - 0.5);
+
+            shuffledChoices.forEach((word, index) => {
+                const card = document.createElement('div');
+                card.className = 'word-card';
+                card.innerText = word;
+                card.dataset.word = word;
+                card.style.left = `${xPositions[index]}%`;
+                card.style.top = `${yPosition}%`;
+                wordsContainer.appendChild(card);
+            });
+        }
+
+        function checkCollisions() {
+            const containerWidth = gameContainer.clientWidth;
+            const grabRadius = containerWidth * 0.08; // ระยะการจับยืดหยุ่นตามหน้าจอ
+
+            if (isPinching && !grabbedCard) {
+                const cards = document.querySelectorAll('.word-card');
+                cards.forEach(card => {
+                    const cardRect = card.getBoundingClientRect();
+                    const containerRect = gameContainer.getBoundingClientRect();
+                    const cardX = cardRect.left - containerRect.left + cardRect.width / 2;
+                    const cardY = cardRect.top - containerRect.top + cardRect.height / 2;
+                    
+                    const dist = Math.hypot(cursorX - cardX, cursorY - cardY);
+
+                    if (dist < grabRadius) {
+                        grabbedCard = card;
+                        card.classList.add('grabbed');
+                        playSound('grab');
+                    }
+                });
+            }
+
+            if (grabbedCard) {
+                grabbedCard.style.left = `${cursorX}px`;
+                grabbedCard.style.top = `${cursorY}px`;
+
+                const dz = document.getElementById('drop-zone');
+                if (dz) {
+                    const dzBox = dz.getBoundingClientRect();
+                    const containerBox = gameContainer.getBoundingClientRect();
+                    const dzX = dzBox.left - containerBox.left + dzBox.width / 2;
+                    const dzY = dzBox.top - containerBox.top + dzBox.height / 2;
+
+                    const distToDrop = Math.hypot(cursorX - dzX, cursorY - dzY);
+
+                    if (distToDrop < grabRadius * 1.2) {
+                        dz.classList.add('hover');
+                        if (!isPinching) {
+                            checkAnswer(grabbedCard.dataset.word);
+                        }
+                    } else {
+                        dz.classList.remove('hover');
+                    }
+                }
+            }
+
+            if (!isPinching && grabbedCard) {
+                grabbedCard.classList.remove('grabbed');
+                grabbedCard = null;
+            }
+        }
+
+        function checkAnswer(selectedWord) {
+            const targetWord = questions[currentQIndex].target;
+            const dz = document.getElementById('drop-zone');
+
+            if (selectedWord === targetWord) {
+                playSound('success');
+                dz.innerText = selectedWord;
+                dz.style.background = "#2ed573";
+                dz.style.color = "#ffffff";
+                dz.style.borderColor = "#2ed573";
+                score += 10;
+                document.getElementById('score').innerText = score;
+
+                grabbedCard.remove();
+                grabbedCard = null;
+
+                setTimeout(() => {
+                    currentQIndex++;
+                    loadQuestion();
+                }, 1200);
+            } else {
+                // ถ้าระบบตอบผิด ให้กลับไปตำแหน่งกลางจอ
+                grabbedCard.style.left = '50%';
+                grabbedCard.style.top = '78%';
+                grabbedCard.classList.remove('grabbed');
+                grabbedCard = null;
+            }
+        }
+
+        // ระบบตรวจจับมือ MediaPipe
+        function onResults(results) {
+            canvasCtx.save();
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+
+            // วาดภาพวิดีโอ (กลับด้านแบบกระจก)
+            canvasCtx.translate(canvasElement.width, 0);
+            canvasCtx.scale(-1, 1);
+            canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
+            canvasCtx.restore();
+
+            // เริ่มการแก้ไข: ตรวจจับเฉพาะมือขวาและไม่มีเส้น
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                let rightHandIndex = -1;
+
+                // วนลูปตรวจสอบมือที่ตรวจพบ
+                for (let i = 0; i < results.multiHandedness.length; i++) {
+                    // MediaPipe รายงานผลเป็น 'Right' ในภาพที่ไม่ได้สะท้อน
+                    // เนื่องจากเราทำการ scale(-1, 1) ภาพที่กลับด้าน มือขวาของผู้เล่นจะกลายเป็นมือซ้ายในผลลัพธ์
+                    // ดังนั้นเราจึงมองหาป้าย 'Left' เพื่อให้ได้มือขวาของผู้เล่นที่หันหน้าเข้ากล้องครับ
+                    if (results.multiHandedness[i].label === 'Left') {
+                        rightHandIndex = i;
+                        break;
+                    }
+                }
+
+                // ถ้าเจอมือขวาของผู้เล่น
+                if (rightHandIndex !== -1) {
+                    cursorEl.style.display = 'block'; // แสดง Cursor
+                    const landmarks = results.multiHandLandmarks[rightHandIndex];
+
+                    // --- ลบส่วนนี้ ( drawConnectors ) เพื่อซ่อนเส้นตรวจจับ ---
+                    // drawConnectors(canvasCtx, landmarks, HAND_CONNECTIONS, {color: 'rgba(255, 255, 255, 0.4)', lineWidth: 2});
+                    // -------------------------------------------------------------
+
+                    // คำนวณตำแหน่งปลายนิ้วชี้และนิ้วโป้ง (กลับด้านแบบกระจก)
+                    const indexTip = landmarks[8];
+                    const thumbTip = landmarks[4];
+
+                    const indexX = (1 - indexTip.x) * canvasElement.width;
+                    const indexY = indexTip.y * canvasElement.height;
+                    const thumbX = (1 - thumbTip.x) * canvasElement.width;
+                    const thumbY = thumbTip.y * canvasElement.height;
+
+                    // ตำแหน่ง Cursor อยู่กึ่งกลางระหว่างสองนิ้ว
+                    cursorX = (indexX + thumbX) / 2;
+                    cursorY = (indexY + thumbY) / 2;
+
+                    cursorEl.style.left = `${cursorX}px`;
+                    cursorEl.style.top = `${cursorY}px`;
+
+                    const pinchDist = Math.hypot(indexX - thumbX, indexY - thumbY);
+                    if (pinchDist < canvasElement.width * 0.07) {
+                        isPinching = true;
+                        cursorEl.classList.add('pinching');
+                    } else {
+                        isPinching = false;
+                        cursorEl.classList.remove('pinching');
+                    }
+
+                    checkCollisions();
+                } else {
+                    // ไม่เจอมือขวา ซ่อน Cursor และยุติฟังก์ชัน
+                    cursorEl.style.display = 'none';
+                    return;
+                }
+            } else {
+                cursorEl.style.display = 'none';
+            }
+            // จบการแก้ไข
+        }
+
+        const hands = new Hands({locateFile: (file) => {
+            return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+        }});
+        hands.setOptions({
+            maxNumHands: 2, // ตรวจจับมือทั้งหมดเพื่อให้ระบบ Handedness ทำงาน
+            modelComplexity: 0, // ปรับเป็น 0 เพื่อความลื่นไหลบนมือถือ
+            minDetectionConfidence: 0.6,
+            minTrackingConfidence: 0.6
+        });
+        hands.onResults(onResults);
+
+        function startGame() {
+            resizeCanvas();
+            document.getElementById('start-screen').style.display = 'none';
+            loadQuestion();
+
+            const camera = new Camera(videoElement, {
+                onFrame: async () => {
+                    await hands.send({image: videoElement});
+                },
+                width: 640,
+                height: 480,
+                facingMode: 'user' // เลือกกล้องหน้าสำหรับ iPhone
+            });
+            camera.start();
+        }
+
+        // ==========================================
+        // ระบบสัมผัสและเมาส์ (รองรับ iPhone Touchscreen)
+        // ==========================================
+        function updateCursorPosition(clientPageX, clientPageY) {
+            const rect = gameContainer.getBoundingClientRect();
+            cursorX = clientPageX - rect.left;
+            cursorY = clientPageY - rect.top;
+            cursorEl.style.display = 'block';
+            cursorEl.style.left = `${cursorX}px`;
+            cursorEl.style.top = `${cursorY}px`;
+        }
+
+        gameContainer.addEventListener('mousemove', (e) => {
+            updateCursorPosition(e.clientX, e.clientY);
+            checkCollisions();
+        });
+        gameContainer.addEventListener('mousedown', (e) => { 
+            isPinching = true; 
+            cursorEl.classList.add('pinching');
+            updateCursorPosition(e.clientX, e.clientY);
+            checkCollisions(); 
+        });
+        window.addEventListener('mouseup', () => { 
+            isPinching = false; 
+            cursorEl.classList.remove('pinching');
+            checkCollisions(); 
+        });
+
+        gameContainer.addEventListener('touchstart', (e) => {
+            if(e.touches.length > 0) {
+                isPinching = true;
+                cursorEl.classList.add('pinching');
+                updateCursorPosition(e.touches[0].clientX, e.touches[0].clientY);
+                checkCollisions();
+            }
+        }, { passive: false });
+
+        gameContainer.addEventListener('touchmove', (e) => {
+            if(e.touches.length > 0) {
+                updateCursorPosition(e.touches[0].clientX, e.touches[0].clientY);
+                checkCollisions();
+            }
+            e.preventDefault();
+        }, { passive: false });
+
+        window.addEventListener('touchend', () => {
+            isPinching = false;
+            cursorEl.classList.remove('pinching');
+            checkCollisions();
+        });
+    </script>
+</body>
+</html>
